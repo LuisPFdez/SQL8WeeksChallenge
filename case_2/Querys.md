@@ -423,8 +423,8 @@ ORDER BY NUM_DIA;
 
 #### Explicación
 
-El `SET lc_time_names = 'es_ES';` establece los nombre de los días en español
-para la sesión por si no están ya establecidos.
+El `SET lc_time_names = 'es_ES';` establece los nombre de los días en español,
+para la sesión, por si no han sido establecidos.
 
 Se obtiene de `customer_orders` el id de cada pizza pedida, el nombre del día y
 el día de la semana en el que se realizo la orden y se comprueba que el pedido
@@ -434,24 +434,68 @@ En la siguiente consulta se agrupa por el numero del dia de la semana y también
 se ordena por este. Se hace un upper para mostrar el nombre del dia en mayúscula
 y se muestra el numero de pizzas totales pedidas en ese dia.
 
+#### Resultado
+
 |   DIA   | TOTAL_PIZZAS |
 | :-----: | :----------: |
 |  LUNES  |      6       |
 | VIERNES |      5       |
 | SÁBADO  |      4       |
 
-#### Resultado
+## Repartidores y experiencia del consumidor
+
+### 1. Cuantos repartidores se inscribieron en periodos de una semana
 
 ```sql
--- Repartidores y Experiencia del consumidor
--- Cuantos runners se inscribieron en periodos de una semana
-SELECT WEEK(registration_date, 1), COUNT(*) FROM runners GROUP BY WEEK(registration_date, 1);
+SELECT WEEK(registration_date, 1) as SEMANA,
+    COUNT(*) as TOTAL_REGISTROS
+FROM runners
+GROUP BY WEEK(registration_date, 1);
+```
 
+#### Explicación
 
--- Tiempo medio de recogida
-SELECT AVG(MINUTE(TIMEDIFF(pickup_time, order_date))) FROM runner_orders LEFT JOIN customer_orders USING (order_id) WHERE cancellation IS NULL;
+Con `week` se obtiene el numero de la semana del año, se puede utilizar para
+agrupar los repartidores que se han registrado cada semana. Luego mostramos la
+semana y el total de registros de esta.
 
--- Relacion entre el numero de pizzas y el tiempo
+#### Resultado
+
+| SEMANA | TOTAL_REGISTROS |
+| :----: | :-------------: |
+|   0    |        2        |
+|   2    |        1        |
+|   1    |        1        |
+
+### 2. ¿ Cual ha sido el tiempo en minutos que le ha tomado a cada repartidor llegar a la sede de Pizza Runner para recoger la orden ?
+
+```sql
+SELECT runner_id,
+    ROUND(AVG(MINUTE(TIMEDIFF(pickup_time, order_date)))) AS MEDIA_REPARTIDOR
+FROM runner_orders
+    LEFT JOIN customer_orders USING (order_id)
+WHERE cancellation IS NULL
+GROUP BY runner_id;
+```
+
+Primero agrupamos por el id del repartidor, de la tabla `runner_orders`
+obtendremos la hora de recogida, mientras que de `customer_orders` obtenemos la
+hora de la orden. Con `TIMEDIFF` calculamos el tiempo que ha tardado en recoger
+el pedido.
+
+Utilizamos `MINUTE` para quedarnos unicamente con los minutos, calculamos la
+media con `AVG` y usamos `ROUND` para que no muestre decimales.
+
+#### Resultado
+
+| runner_id | MEDIA_REPARTIDOR |
+| :-------: | :--------------: |
+|     1     |        15        |
+|     2     |        23        |
+|     3     |        10        |
+
+```sql
+-- Relación entre el numero de pizzas y el tiempo
 WITH temp AS (SELECT AVG(MINUTE(TIMEDIFF(pickup_time, order_date))) AS PROMEDIO, SUM(pizza_id) AS TOTAL FROM runner_orders LEFT JOIN customer_orders USING (order_id) WHERE cancellation IS NULL GROUP BY order_id)
 
 SELECT AVG(PROMEDIO), TOTAL FROM temp GROUP BY TOTAL;
@@ -551,7 +595,7 @@ WHERE RANGO = 1;
 
 
 
--- Esta mierda me ha costado mas de lo que deberia
+-- Esta mierda me ha costado mas de lo que debería
 
 WITH temp as (
     SELECT *,
@@ -592,4 +636,147 @@ Select CONCAT(
         )
     )
 FROM temp2;
+
+
+--- Ordeno por nombre alfabético los nombres de los toppings de cada pizza y si ese ingrediente se ha usado como extra, se añade un 2x
+WITH ingredientes as (
+SELECT
+	pr.pizza_id,
+	EXT_TAB.topping AS topping_id
+FROM
+	pizza_recipes pr
+CROSS JOIN 
+JSON_TABLE(
+	convertirAJSON(pr.toppings),
+	'$[*]' COLUMNS(topping INT PATH '$')
+) AS EXT_TAB),
+ordenes as (
+Select
+	*,
+	row_number() OVER (PARTITION BY order_id) as pizza_orden
+from
+	customer_orders ),
+	extras AS (
+Select
+	order_id,
+	pizza_id,
+	pizza_orden,
+	EXT_TAB.extras as ingredientes
+from
+	ordenes
+CROSS JOIN JSON_TABLE(
+		convertirAJSON(extras),
+		'$[*]' COLUMNS(extras INT PATH '$')
+	) AS EXT_TAB
+UNION ALL
+Select
+	order_id,
+	pizza_id,
+	pizza_orden,
+	topping_id
+from
+	ordenes
+LEFT JOIN ingredientes
+		using (pizza_id)
+	
+	),
+	exclusiones AS (
+Select
+	order_id,
+	pizza_orden,
+	EXC_TAB.exclusions as ingredientes
+from
+	ordenes
+CROSS JOIN JSON_TABLE(
+		convertirAJSON(exclusions),
+		'$[*]' COLUMNS(exclusions INT PATH '$')
+	) AS EXC_TAB)
+	
+	
+	 SELECT * from extras ext 
+	 where  not exists (Select 1 from exclusiones exc where ext.order_id = exc.order_id and ext.pizza_orden = exc.pizza_orden and ext.ingredientes = exc.ingredientes) ;
+
+---- Ayuda po favo, ya no se ni lo que hago
+
+WITH ingredientes AS (
+	SELECT pr.pizza_id,
+		EXT_TAB.topping AS topping_id
+	FROM pizza_recipes pr
+		CROSS JOIN JSON_TABLE(
+			convertirAJSON(pr.toppings),
+			'$[*]' COLUMNS(topping INT PATH '$')
+		) AS EXT_TAB
+),
+ordenes AS (
+	SELECT *,
+		ROW_NUMBER() OVER (PARTITION BY order_id) AS pizza_orden
+	FROM customer_orders
+),
+extras AS (
+	SELECT order_id,
+		pizza_id,
+		pizza_orden,
+		EXT_TAB.extras AS ingredientes
+	FROM ordenes
+		CROSS JOIN JSON_TABLE(
+			convertirAJSON(extras),
+			'$[*]' COLUMNS(extras INT PATH '$')
+		) AS EXT_TAB
+	UNION ALL
+	SELECT order_id,
+		pizza_id,
+		pizza_orden,
+		topping_id
+	FROM ordenes
+		LEFT JOIN ingredientes USING (pizza_id)
+),
+exclusiones AS (
+	SELECT order_id,
+		pizza_orden,
+		EXC_TAB.exclusions AS ingredientes
+	FROM ordenes
+		CROSS JOIN JSON_TABLE(
+			convertirAJSON(exclusions),
+			'$[*]' COLUMNS(exclusions INT PATH '$')
+		) AS EXC_TAB
+),
+ingredientes_finales AS (
+	SELECT order_id,
+		pizza_orden,
+		pizza_id,
+		CASE
+			WHEN COUNT(ext.ingredientes) > 1 THEN CONCAT('2x ', topping_name)
+			ELSE topping_name
+		END AS ingredientes
+	FROM extras ext
+		LEFT JOIN pizza_toppings tn ON tn.topping_id = ext.ingredientes
+	WHERE NOT EXISTS (
+			SELECT 1
+			FROM exclusiones exc
+			WHERE ext.order_id = exc.order_id
+				AND ext.pizza_orden = exc.pizza_orden
+				AND ext.ingredientes = exc.ingredientes
+		)
+	GROUP BY order_id,
+		pizza_orden,
+		ext.ingredientes
+)
+SELECT order_id,
+	CONCAT(
+		pizza_name,
+		': ',
+		GROUP_CONCAT(
+			ingredientes
+			ORDER BY ingredientes ASC SEPARATOR ', '
+		)
+	)
+FROM ingredientes_finales
+	LEFT JOIN pizza_names pn USING (pizza_id)
+GROUP BY order_id,
+	pizza_orden,
+	pizza_name
+ORDER BY order_id,
+	pizza_orden;
 ```
+
+
