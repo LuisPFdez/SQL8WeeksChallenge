@@ -56,7 +56,7 @@ SELECT * FROM runner_orders WHERE cancellation = 'null' OR cancellation = 'NaN' 
 
 ```sql
 SELECT * FROM runner_orders WHERE duration REGEXP '[a-z]+' or duration REGEXP '[a-z]+';
-SELECT order_id, runner_id, pickup_time, REGEXP_SUBSTR(distance, '[0-9]*') AS distance, REGEXP_SUBSTR(duration, '[0-9]*') AS duration,cancellation FROM runner_orders;
+SELECT order_id, runner_id, pickup_time, REGEXP_SUBSTR(distance, '[0-9]*(\\.[0-9]*)?') AS distance, REGEXP_SUBSTR(duration, '[0-9]*(\\.[0-9]*)?') AS duration,cancellation FROM runner_orders;
 ```
 
 **Ejecutamos la actualización**
@@ -70,9 +70,9 @@ UPDATE runner_orders SET cancellation = NULL WHERE cancellation = 'null' OR canc
 **Actualización de las columnas `duration` y `distance`**
 
 ```sql
-UPDATE runner_orders SET distance = REGEXP_SUBSTR(distance, '[0-9]*'), duration = REGEXP_SUBSTR(duration, '[0-9]*');
+UPDATE runner_orders SET distance = REGEXP_SUBSTR(distance, '[0-9]*(\\.[0-9]*)?'), duration = REGEXP_SUBSTR(duration, '[0-9]*(\\.[0-9]*)?');
 
-ALTER TABLE runner_orders MODIFY distance INT, MODIFY duration INT;
+ALTER TABLE runner_orders MODIFY distance DECIMAL(3, 1), MODIFY duration DECIMAL(3, 1);
 ```
 
 **Comprobamos los datos para la limpieza de la columna `pickup_time`**
@@ -101,23 +101,26 @@ utilizan selects para verificar que el valor sea el correcto y solo afecte a los
 campos con dichos valores.
 
 Una vez realizado el update las columnas de `duration`, `distance`,
-`pickup_time` se modifica el tipo a `INT` para `duration` y `distance` y
-`DATETIME` para `pickup_time` para mantener la fecha y la hora.
+`pickup_time` se modifica el tipo a `DECIMAL` para `duration` y `distance` para
+que mantener los valores decimales, como ningún dato tiene mas de 3 digitos se
+establece una precision de 3 donde 1 es para los decimales, si no tiene
+decimales, el dato se guardará con un 0 en la parte decimal. También se modifica
+el tipo a `DATETIME` para `pickup_time` para mantener la fecha y la hora.
 
 ### Resultado
 
 | order_id | runner_id | pickup_time | distance | duration |      cancellation       |
 | :------: | :-------: | :---------: | :------: | :------: | :---------------------: |
-|    1     |     1     | 2021-01-01  |    20    |    32    |          NULL           |
-|    2     |     1     | 2021-01-01  |    20    |    27    |          NULL           |
-|    3     |     1     | 2021-01-03  |    13    |    20    |          NULL           |
-|    4     |     2     | 2021-01-04  |    23    |    40    |          NULL           |
-|    5     |     3     | 2021-01-08  |    10    |    15    |          NULL           |
+|    1     |     1     | 2021-01-01  |   20.0   |   32.0   |          NULL           |
+|    2     |     1     | 2021-01-01  |   20.0   |   27.0   |          NULL           |
+|    3     |     1     | 2021-01-03  |   13.4   |   20.0   |          NULL           |
+|    4     |     2     | 2021-01-04  |   23.4   |   40.0   |          NULL           |
+|    5     |     3     | 2021-01-08  |   10.0   |   15.0   |          NULL           |
 |    6     |     3     |    NULL     |   NULL   |   NULL   | Restaurant Cancellation |
-|    7     |     2     | 2020-01-08  |    25    |    25    |          NULL           |
-|    8     |     2     | 2020-01-10  |    23    |    15    |          NULL           |
+|    7     |     2     | 2020-01-08  |   25.0   |   25.0   |          NULL           |
+|    8     |     2     | 2020-01-10  |   23.0   |   15.0   |          NULL           |
 |    9     |     2     |    NULL     |   NULL   |   NULL   |  Customer Cancellation  |
-|    10    |     1     | 2020-01-11  |    10    |    10    |          NULL           |
+|    10    |     1     | 2020-01-11  |   10.0   |   10.0   |          NULL           |
 
 ### Estado de la tabla `runner_orders`
 
@@ -513,9 +516,14 @@ FROM temp
 GROUP BY NUM_PIZZAS;
 ```
 
-En la CTE se obtiene la diferencia entre la recogida y la fecha de la orden, ademas de las pizzas por orden y la id de la orden, se haze `LEFT JOIN` con costumer_orders para obtener la fecha de la orden. En el where se excluyen los pedidos que han sido cancelados
+En la CTE se obtiene la diferencia entre la recogida y la fecha de la orden,
+ademas de las pizzas por orden y la id de la orden, se haze `LEFT JOIN` con
+costumer_orders para obtener la fecha de la orden. En el where se excluyen los
+pedidos que han sido cancelados
 
-Con los resultados de la CTE, obtenemos la media y la redondeamos, también mostramos el numero de pizzas y agrupamos por el numero de pizzas para obtener la media de tiempo según el total de pizzas por pedido.
+Con los resultados de la CTE, obtenemos la media y la redondeamos, también
+mostramos el numero de pizzas y agrupamos por el numero de pizzas para obtener
+la media de tiempo según el total de pizzas por pedido.
 
 #### Resultado
 
@@ -526,6 +534,7 @@ Con los resultados de la CTE, obtenemos la media y la redondeamos, también most
 |        29         |     3      |
 
 ### 4. ¿Cual es la distancia media recorrida por cada cliente?
+
 ```sql
 SELECT customer_id,
     AVG(DISTANCE)
@@ -535,9 +544,7 @@ WHERE DISTANCE IS NOT NULL
 GROUP BY customer_id;
 ```
 
-En la CTE se obtiene la diferencia entre la recogida y la fecha de la orden, ademas de las pizzas por orden y la id de la orden, se haze `LEFT JOIN` con costumer_orders para obtener la fecha de la orden. En el where se excluyen los pedidos que han sido cancelados
-
-Con los resultados de la CTE, obtenemos la media y la redondeamos, también mostramos el numero de pizzas y agrupamos por el numero de pizzas para obtener la media de tiempo según el total de pizzas por pedido.
+Select * from runner_orders
 
 #### Resultado
 
@@ -548,7 +555,6 @@ Con los resultados de la CTE, obtenemos la media y la redondeamos, también most
 |        29         |     3      |
 
 ```sql
-
 -- Distancia recorrida por cada cliente
 
 
